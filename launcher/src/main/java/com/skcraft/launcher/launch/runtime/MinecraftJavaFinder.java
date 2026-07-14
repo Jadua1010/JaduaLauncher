@@ -43,6 +43,14 @@ public class MinecraftJavaFinder {
 			JavaRuntime runtime = new JavaRuntime(potential.getAbsoluteFile(), version, is64Bit);
 			runtime.setMinecraftBundled(true);
 			return runtime;
+		} else if (runtimeName.startsWith("java")) {
+			JavaRuntime runtime = JavaRuntimeFinder.getRuntimeFromPath(potential);
+			if (runtime == null) {
+				return null;
+			}
+
+			runtime.setMinecraftBundled(true);
+			return runtime;
 		} else {
 			String[] children = potential.list((dir, name) -> new File(dir, name).isDirectory());
 			if (children == null || children.length != 1) return null;

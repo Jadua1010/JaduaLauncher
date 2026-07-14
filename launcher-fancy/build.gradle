@@ -10,8 +10,8 @@ application {
 
 repositories {
     maven {
-        name = 'obw maven'
-        url = 'https://maven.offbeatwit.ch/repository/snapshots'
+        name = 'alexiil.uk maven'
+        url = 'https://alexiil.uk/mirrors/server.bbkr.space/artifactory/libs-snapshot/'
     }
 }
 

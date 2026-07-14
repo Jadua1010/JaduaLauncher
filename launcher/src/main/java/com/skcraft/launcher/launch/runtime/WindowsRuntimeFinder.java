@@ -34,6 +34,7 @@ public class WindowsRuntimeFinder implements PlatformRuntimeFinder {
 		launcherDirs.add(new File(programFiles, "Minecraft"));
 		launcherDirs.add(new File(programFiles, "Minecraft Launcher"));
 		launcherDirs.add(new File(System.getenv("LOCALAPPDATA"), "Packages\\Microsoft.4297127D64EC6_8wekyb3d8bbwe\\LocalCache\\Local"));
+		launcherDirs.add(new File("").getAbsoluteFile());
 
 		return launcherDirs;
 	}

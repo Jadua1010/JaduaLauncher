@@ -41,6 +41,7 @@ public class ProgressDialog extends JDialog {
     private final JPanel progressPanel = new JPanel(new BorderLayout(0, 5));
     private final JPanel textAreaPanel = new JPanel(new BorderLayout());
     private final JProgressBar progressBar = new JProgressBar();
+    private final JLabel smileyLabel = new JLabel("☹");
     private final LinedBoxPanel buttonsPanel = new LinedBoxPanel(true);
     private final JTextArea logText = new JTextArea();
     private final JScrollPane logScroll = new JScrollPane(logText);
@@ -48,6 +49,10 @@ public class ProgressDialog extends JDialog {
     private final JButton detailsButton = new JButton();
     private final JButton logButton = new JButton(SharedLocale.tr("progress.viewLog"));
     private final JButton cancelButton = new JButton(SharedLocale.tr("button.cancel"));
+
+    private int animatedValue = 0;
+    private int targetValue = 0;
+    private double currentVelocity = 0;
 
     public ProgressDialog(Window owner, String title, String message) {
         super(owner, title, ModalityType.DOCUMENT_MODAL);
@@ -57,12 +62,12 @@ public class ProgressDialog extends JDialog {
         label.setText(message);
         defaultTitle = title;
         defaultMessage = message;
-        
+
         Random objGenerator = new Random();
         int randomNumber = objGenerator.nextInt(28);
         funStatus.setText("... " + SharedLocale.tr("funtext." + randomNumber));
         funStatus.setFont(funStatus.getFont().deriveFont(Font.ITALIC));
-        
+
         setCompactSize();
         setLocationRelativeTo(owner);
 
@@ -97,6 +102,8 @@ public class ProgressDialog extends JDialog {
         progressBar.setIndeterminate(true);
         progressBar.setPreferredSize(new Dimension(0, 18));
 
+        smileyLabel.setFont(smileyLabel.getFont().deriveFont(16f));
+
         buttonsPanel.addElement(detailsButton);
         buttonsPanel.addElement(logButton);
         buttonsPanel.addGlue();
@@ -110,9 +117,13 @@ public class ProgressDialog extends JDialog {
         logText.setWrapStyleWord(false);
         logText.setFont(new JLabel().getFont());
 
+        JPanel progressBarPanel = new JPanel(new BorderLayout(5, 0));
+        progressBarPanel.add(progressBar, BorderLayout.CENTER);
+        progressBarPanel.add(smileyLabel, BorderLayout.EAST);
+
         progressPanel.add(label, BorderLayout.NORTH);
         progressPanel.setBorder(BorderFactory.createEmptyBorder(13, 13, 0, 13));
-        progressPanel.add(progressBar, BorderLayout.CENTER);
+        progressPanel.add(progressBarPanel, BorderLayout.CENTER);
         progressPanel.add(funStatus, BorderLayout.SOUTH);
         textAreaPanel.setBorder(BorderFactory.createEmptyBorder(10, 13, 0, 13));
         textAreaPanel.add(logScroll, BorderLayout.CENTER);
@@ -180,7 +191,7 @@ public class ProgressDialog extends JDialog {
         lastDialogRef = new WeakReference<ProgressDialog>(dialog);
 
         final Timer timer = new Timer();
-        timer.scheduleAtFixedRate(new UpdateProgress(dialog, observable), 400, 400);
+        timer.scheduleAtFixedRate(new UpdateProgress(dialog, observable), 100, 16);
 
         Futures.addCallback(future, new FutureCallback<Object>() {
             @Override
@@ -212,7 +223,7 @@ public class ProgressDialog extends JDialog {
                 dialog.dispose();
             }
         }, SwingExecutor.INSTANCE);
-        
+
         dialog.setVisible(true);
     }
 
@@ -223,6 +234,23 @@ public class ProgressDialog extends JDialog {
         }
 
         return null;
+    }
+
+    private void updateSmiley(int progress) {
+        // progress is 0-1000, convert to percentage
+        int percent = (progress * 100) / 1000;
+
+        if (percent < 25) {
+            smileyLabel.setText("☹");
+        } else if (percent < 50) {
+            smileyLabel.setText("😐");
+        } else if (percent < 75) {
+            smileyLabel.setText("🙂");
+        } else if (percent < 95) {
+            smileyLabel.setText("😊");
+        } else {
+            smileyLabel.setText("😄");
+        }
     }
 
     private static class UpdateProgress extends TimerTask {
@@ -247,11 +275,37 @@ public class ProgressDialog extends JDialog {
                     if (progress >= 0) {
                         dialog.setTitle(tr("progress.percentTitle",
                                 Math.round(progress * 100 * 100) / 100.0, dialog.defaultTitle));
-                        progressBar.setValue((int) (progress * 1000));
+
+                        int targetValue = (int) (progress * 1000);
+
+                        // Only update target if it changed by more than 1 to avoid jitter
+                        if (Math.abs(targetValue - dialog.targetValue) > 1) {
+                            dialog.targetValue = targetValue;
+                        }
+
+                        // Calculate desired velocity based on distance to target
+                        int diff = dialog.targetValue - dialog.animatedValue;
+                        double desiredVelocity;
+                        if (diff > 0) {
+                            // Behind target: accelerate proportionally
+                            desiredVelocity = Math.max(0.5, Math.min(diff * 0.08, 5.0));
+                        } else {
+                            // At or ahead of target: slow creep forward
+                            desiredVelocity = 0.3;
+                        }
+
+                        // Smoothly transition velocity towards desired velocity
+                        dialog.currentVelocity += (desiredVelocity - dialog.currentVelocity) * 0.2;
+
+                        // Apply velocity
+                        dialog.animatedValue += (int) dialog.currentVelocity;
+                        progressBar.setValue(dialog.animatedValue);
+                        dialog.updateSmiley(dialog.animatedValue);
                         progressBar.setIndeterminate(false);
                     } else {
-                        dialog.setTitle( dialog.defaultTitle);
+                        dialog.setTitle(dialog.defaultTitle);
                         progressBar.setIndeterminate(true);
+                        dialog.smileyLabel.setText("😉");
                     }
 
                     String status = observable.getStatus();
@@ -272,8 +326,8 @@ public class ProgressDialog extends JDialog {
             });
         }
     };
-    
-        private static class UpdateFunText extends TimerTask {
+
+    private static class UpdateFunText extends TimerTask {
         private final ProgressDialog dialog;
         private final ProgressObservable observable;
 

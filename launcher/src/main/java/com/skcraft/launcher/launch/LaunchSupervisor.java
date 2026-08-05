@@ -20,6 +20,8 @@ import com.skcraft.launcher.launch.LaunchOptions.UpdatePolicy;
 import com.skcraft.launcher.launch.runtime.JavaRuntime;
 import com.skcraft.launcher.model.minecraft.JavaVersion;
 import com.skcraft.launcher.persistence.Persistence;
+import com.skcraft.launcher.swing.SplashScreen;
+import com.skcraft.launcher.swing.WindowDetector;
 import com.skcraft.launcher.swing.SwingHelper;
 import com.skcraft.launcher.update.Updater;
 import com.skcraft.launcher.util.SharedLocale;
@@ -135,15 +137,36 @@ public class LaunchSupervisor {
         ProgressDialog.showProgress(
                 window, processFuture, SharedLocale.tr("launcher.launchingTItle"), tr("launcher.launchingStatus", instance.getTitle()));
 
-        // If the process is started, get rid of this window
+        // Create splash screen (but don't show yet)
+        final SplashScreen splashScreen = new SplashScreen();
+
+        // If the process is started, show splash screen and notify listener
         Futures.addCallback(processFuture, new FutureCallback<Process>() {
             @Override
             public void onSuccess(Process result) {
-                SwingUtilities.invokeLater(listener::gameStarted);
+                // Show splash screen immediately and start window detection
+                splashScreen.setVisible(true);
+                listener.gameStarted();
+                
+                // Start monitoring for Minecraft window in background
+                WindowDetector detector = new WindowDetector(result);
+                detector.startDetection();
+                
+                // Wait for window detection and close splash screen
+                new Thread(() -> {
+                    detector.waitForWindow(60000); // 60 second timeout
+                    SwingUtilities.invokeLater(() -> {
+                        if (splashScreen.isDisplayable()) {
+                            splashScreen.setVisible(false);
+                            splashScreen.dispose();
+                        }
+                    });
+                }, "SplashScreenHider").start();
             }
 
             @Override
             public void onFailure(Throwable t) {
+                splashScreen.dispose();
             }
         });
 
@@ -166,8 +189,13 @@ public class LaunchSupervisor {
         Futures.addCallback(future, new FutureCallback<ProcessConsoleFrame>() {
             @Override
             public void onSuccess(@Nullable ProcessConsoleFrame result) {
-                // gameStarted was only invoked on success above, so only call gameClosed on success
-                listener.gameClosed();
+                SwingUtilities.invokeLater(() -> {
+                    if (splashScreen.isVisible()) {
+                        splashScreen.setVisible(false);
+                        splashScreen.dispose();
+                    }
+                    listener.gameClosed();
+                });
             }
 
             @Override
@@ -176,6 +204,12 @@ public class LaunchSupervisor {
                 if (!(t instanceof CancellationException)) {
                     log.info("Process failure: " + t.getLocalizedMessage());
                 }
+                SwingUtilities.invokeLater(() -> {
+                    if (splashScreen.isVisible()) {
+                        splashScreen.setVisible(false);
+                        splashScreen.dispose();
+                    }
+                });
             }
         }, SwingExecutor.INSTANCE);
     }
